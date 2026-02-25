@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+import argparse
+import io
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+
+
+@dataclass(frozen=True)
+class WatermarkConfig:
+    input_dir: Path
+    output_dir: Path
+    logo_path: Path
+    scale: float
+    opacity: float
+    rotation_deg: float
+    overwrite_output: bool
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Aplica un logo como marca de agua a todos los PDFs de una carpeta."
+    )
+    parser.add_argument(
+        "--input-dir",
+        type=Path,
+        default=Path("resources/pdf"),
+        help="Carpeta con PDFs de entrada (solo nivel actual, no recursivo).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("resources/output"),
+        help="Carpeta de salida para PDFs procesados.",
+    )
+    parser.add_argument(
+        "--logo",
+        type=Path,
+        default=Path("resources/logo.png"),
+        help="Ruta del logo a usar como marca de agua.",
+    )
+    parser.add_argument(
+        "--scale",
+        type=float,
+        default=0.35,
+        help="Escala del logo respecto a su tamaño original (ej: 0.35).",
+    )
+    parser.add_argument(
+        "--opacity",
+        type=float,
+        default=0.25,
+        help="Opacidad de la marca (0.0 a 1.0).",
+    )
+    parser.add_argument(
+        "--rotation",
+        type=float,
+        default=45.0,
+        help="Rotación del logo en grados.",
+    )
+    parser.add_argument(
+        "--overwrite-output",
+        action="store_true",
+        help="Sobrescribe archivos en salida si ya existen.",
+    )
+    return parser.parse_args()
+
+
+def build_config(args: argparse.Namespace) -> WatermarkConfig:
+    if not args.input_dir.exists() or not args.input_dir.is_dir():
+        raise ValueError(f"La carpeta de entrada no existe o no es válida: {args.input_dir}")
+
+    if not args.logo.exists() or not args.logo.is_file():
+        raise ValueError(f"El logo no existe o no es un archivo válido: {args.logo}")
+
+    if args.scale <= 0:
+        raise ValueError("--scale debe ser mayor que 0")
+
+    if not 0 <= args.opacity <= 1:
+        raise ValueError("--opacity debe estar entre 0 y 1")
+
+    return WatermarkConfig(
+        input_dir=args.input_dir,
+        output_dir=args.output_dir,
+        logo_path=args.logo,
+        scale=args.scale,
+        opacity=args.opacity,
+        rotation_deg=args.rotation,
+        overwrite_output=args.overwrite_output,
+    )
+
+
+def find_pdf_files(input_dir: Path) -> list[Path]:
+    return sorted(path for path in input_dir.iterdir() if path.is_file() and path.suffix.lower() == ".pdf")
+
+
+def create_watermark_page(
+    image: ImageReader,
+    page_width: float,
+    page_height: float,
+    scale: float,
+    opacity: float,
+    rotation_deg: float,
+) -> PdfReader:
+    packet = io.BytesIO()
+    c = canvas.Canvas(packet, pagesize=(page_width, page_height))
+
+    img_width, img_height = image.getSize()
+    img_width *= scale
+    img_height *= scale
+
+    x = (page_width - img_width) / 2
+    y = (page_height - img_height) / 2
+
+    c.saveState()
+    c.translate(x + img_width / 2, y + img_height / 2)
+    c.rotate(rotation_deg)
+    c.translate(-img_width / 2, -img_height / 2)
+
+    c.setFillAlpha(opacity)
+    c.drawImage(image, 0, 0, width=img_width, height=img_height, mask="auto")
+
+    c.restoreState()
+    c.save()
+
+    packet.seek(0)
+    return PdfReader(packet)
+
+
+def apply_watermark_to_pdf(input_pdf: Path, output_pdf: Path, config: WatermarkConfig, image: ImageReader) -> None:
+    reader = PdfReader(str(input_pdf))
+    writer = PdfWriter()
+
+    for page in reader.pages:
+        width = float(page.mediabox.width)
+        height = float(page.mediabox.height)
+
+        watermark_pdf = create_watermark_page(
+            image=image,
+            page_width=width,
+            page_height=height,
+            scale=config.scale,
+            opacity=config.opacity,
+            rotation_deg=config.rotation_deg,
+        )
+        watermark_page = watermark_pdf.pages[0]
+
+        page.merge_page(watermark_page)
+        writer.add_page(page)
+
+    with output_pdf.open("wb") as file_obj:
+        writer.write(file_obj)
+
+
+def process_directory(config: WatermarkConfig) -> int:
+    config.output_dir.mkdir(parents=True, exist_ok=True)
+    pdf_files = find_pdf_files(config.input_dir)
+
+    if not pdf_files:
+        print(f"No se encontraron PDFs en: {config.input_dir}")
+        return 0
+
+    image = ImageReader(str(config.logo_path))
+
+    success = 0
+    failures = 0
+
+    for input_pdf in pdf_files:
+        output_pdf = config.output_dir / input_pdf.name
+
+        if output_pdf.exists() and not config.overwrite_output:
+            print(
+                f"[SKIP] {input_pdf.name}: ya existe en salida. Usa --overwrite-output para reemplazar."
+            )
+            continue
+
+        try:
+            apply_watermark_to_pdf(input_pdf, output_pdf, config, image)
+            success += 1
+            print(f"[OK] {input_pdf.name} -> {output_pdf}")
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            print(f"[ERROR] {input_pdf.name}: {exc}")
+
+    print("\nResumen")
+    print(f"- Procesados correctamente: {success}")
+    print(f"- Fallidos: {failures}")
+    print(f"- Salida: {config.output_dir}")
+
+    return 1 if failures else 0
+
+
+def main() -> int:
+    try:
+        args = parse_args()
+        config = build_config(args)
+    except ValueError as exc:
+        print(f"Error de configuración: {exc}")
+        return 2
+
+    return process_directory(config)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
