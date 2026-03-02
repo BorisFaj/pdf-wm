@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,17 +24,19 @@ class WatermarkConfig:
     opacity: float
     rotation_deg: float
     overwrite_output: bool
+    only_docs: bool
+    office_bin: str | None
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Aplica un logo como marca de agua a todos los PDFs de una carpeta."
+        description="Aplica un logo como marca de agua a PDFs y documentos Word de una carpeta."
     )
     parser.add_argument(
         "--input-dir",
         type=Path,
-        default=Path("resources/pdf"),
-        help="Carpeta con PDFs de entrada (solo nivel actual, no recursivo).",
+        required=True,
+        help="Carpeta de entrada (recursiva) con archivos .pdf/.doc/.docx.",
     )
     parser.add_argument(
         "--output-dir",
@@ -67,6 +73,17 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Sobrescribe archivos en salida si ya existen.",
     )
+    parser.add_argument(
+        "--only-docs",
+        action="store_true",
+        help="Procesa solo archivos .doc/.docx (omite PDFs).",
+    )
+    parser.add_argument(
+        "--office-bin",
+        type=str,
+        default=None,
+        help="Ruta o comando de LibreOffice/soffice para convertir DOC/DOCX a PDF.",
+    )
     return parser.parse_args()
 
 
@@ -91,11 +108,83 @@ def build_config(args: argparse.Namespace) -> WatermarkConfig:
         opacity=args.opacity,
         rotation_deg=args.rotation,
         overwrite_output=args.overwrite_output,
+        only_docs=args.only_docs,
+        office_bin=args.office_bin,
     )
 
 
-def find_pdf_files(input_dir: Path) -> list[Path]:
-    return sorted(path for path in input_dir.iterdir() if path.is_file() and path.suffix.lower() == ".pdf")
+def find_input_files(input_dir: Path, only_docs: bool = False) -> list[Path]:
+    allowed_suffixes = {".doc", ".docx"} if only_docs else {".pdf", ".doc", ".docx"}
+    return sorted(
+        path
+        for path in input_dir.rglob("*")
+        if path.is_file() and path.suffix.lower() in allowed_suffixes
+    )
+
+
+def build_output_pdf_path(input_file: Path, input_dir: Path, output_dir: Path) -> Path:
+    relative_path = input_file.relative_to(input_dir)
+    return output_dir / relative_path.with_suffix(".pdf")
+
+
+def filter_files_outside_dir(files: list[Path], excluded_dir: Path | None) -> list[Path]:
+    if excluded_dir is None:
+        return files
+    excluded_dir_resolved = excluded_dir.resolve()
+    return [path for path in files if not path.resolve().is_relative_to(excluded_dir_resolved)]
+
+
+def resolve_office_converter(preferred_bin: str | None = None) -> str | None:
+    if preferred_bin:
+        # Permite comando en PATH o ruta absoluta/relativa.
+        if shutil.which(preferred_bin):
+            return preferred_bin
+        preferred_path = Path(preferred_bin)
+        if preferred_path.exists() and os.access(preferred_path, os.X_OK):
+            return str(preferred_path)
+
+    candidates = [
+        shutil.which("soffice"),
+        shutil.which("libreoffice"),
+        "/usr/bin/soffice",
+        "/usr/bin/libreoffice",
+        "/snap/bin/libreoffice",
+        "/opt/libreoffice/program/soffice",
+        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        candidate_path = Path(candidate)
+        if candidate_path.exists() and os.access(candidate_path, os.X_OK):
+            return str(candidate_path)
+    return None
+
+
+def convert_word_to_pdf_temp(input_doc: Path, temp_dir: Path, preferred_bin: str | None = None) -> Path:
+    converter = resolve_office_converter(preferred_bin=preferred_bin)
+    if converter is None:
+        raise RuntimeError(
+            "No se encontro LibreOffice (soffice/libreoffice). "
+            "Instalalo o indica el ejecutable con --office-bin."
+        )
+
+    command = [
+        converter,
+        "--headless",
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        str(temp_dir),
+        str(input_doc),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    output_pdf = temp_dir / f"{input_doc.stem}.pdf"
+    if result.returncode != 0 or not output_pdf.exists():
+        stderr = result.stderr.strip() or result.stdout.strip() or "error desconocido"
+        raise RuntimeError(f"No se pudo convertir '{input_doc.name}' a PDF: {stderr}")
+
+    return output_pdf
 
 
 def create_watermark_page(
@@ -162,36 +251,62 @@ def apply_watermark_to_pdf(input_pdf: Path, output_pdf: Path, config: WatermarkC
 
 def process_directory(config: WatermarkConfig) -> int:
     config.output_dir.mkdir(parents=True, exist_ok=True)
-    pdf_files = find_pdf_files(config.input_dir)
+    input_files = find_input_files(config.input_dir, only_docs=config.only_docs)
+    excluded_dir: Path | None = None
+    input_dir_resolved = config.input_dir.resolve()
+    output_dir_resolved = config.output_dir.resolve()
+    if output_dir_resolved.is_relative_to(input_dir_resolved):
+        excluded_dir = output_dir_resolved
+    input_files = filter_files_outside_dir(input_files, excluded_dir=excluded_dir)
 
-    if not pdf_files:
-        print(f"No se encontraron PDFs en: {config.input_dir}")
+    if not input_files:
+        if config.only_docs:
+            print(f"No se encontraron archivos .doc/.docx en: {config.input_dir}")
+        else:
+            print(f"No se encontraron archivos .pdf/.doc/.docx en: {config.input_dir}")
         return 0
 
     image = ImageReader(str(config.logo_path))
     success = 0
     failures = 0
+    skipped = 0
 
-    for input_pdf in pdf_files:
-        output_pdf = config.output_dir / input_pdf.name
+    for input_file in input_files:
+        output_pdf = build_output_pdf_path(input_file, config.input_dir, config.output_dir)
+        output_pdf.parent.mkdir(parents=True, exist_ok=True)
 
         if output_pdf.exists() and not config.overwrite_output:
+            skipped += 1
             print(
-                f"[SKIP] {input_pdf.name}: ya existe en salida. Usa --overwrite-output para reemplazar."
+                f"[SKIP] {input_file}: ya existe en salida. Usa --overwrite-output para reemplazar."
             )
             continue
 
+        source_pdf = input_file
+        temp_dir: tempfile.TemporaryDirectory[str] | None = None
         try:
-            apply_watermark_to_pdf(input_pdf, output_pdf, config, image)
+            if input_file.suffix.lower() in {".doc", ".docx"}:
+                temp_dir = tempfile.TemporaryDirectory()
+                source_pdf = convert_word_to_pdf_temp(
+                    input_file,
+                    Path(temp_dir.name),
+                    preferred_bin=config.office_bin,
+                )
+
+            apply_watermark_to_pdf(source_pdf, output_pdf, config, image)
             success += 1
-            print(f"[OK] {input_pdf.name} -> {output_pdf}")
+            print(f"[OK] {input_file} -> {output_pdf}")
         except Exception as exc:  # noqa: BLE001
             failures += 1
-            print(f"[ERROR] {input_pdf.name}: {exc}")
+            print(f"[ERROR] {input_file}: {exc}")
+        finally:
+            if temp_dir is not None:
+                temp_dir.cleanup()
 
     print("\nResumen")
     print(f"- Procesados correctamente: {success}")
     print(f"- Fallidos: {failures}")
+    print(f"- Omitidos: {skipped}")
     print(f"- Salida: {config.output_dir}")
 
     return 1 if failures else 0
