@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import io
-import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +19,6 @@ class WatermarkConfig:
     scale: float
     opacity: float
     rotation_deg: float
-    logo_tilt_deg: float
     overwrite_output: bool
 
 
@@ -85,8 +83,6 @@ def build_config(args: argparse.Namespace) -> WatermarkConfig:
     if not 0 <= args.opacity <= 1:
         raise ValueError("--opacity debe estar entre 0 y 1")
 
-    logo_tilt_deg = estimate_logo_tilt_deg(args.logo)
-
     return WatermarkConfig(
         input_dir=args.input_dir,
         output_dir=args.output_dir,
@@ -94,61 +90,8 @@ def build_config(args: argparse.Namespace) -> WatermarkConfig:
         scale=args.scale,
         opacity=args.opacity,
         rotation_deg=args.rotation,
-        logo_tilt_deg=logo_tilt_deg,
         overwrite_output=args.overwrite_output,
     )
-
-
-def estimate_logo_tilt_deg(logo_path: Path, alpha_threshold: int = 10) -> float:
-    try:
-        from PIL import Image
-    except Exception:  # noqa: BLE001
-        return 0.0
-
-    with Image.open(logo_path).convert("RGBA") as image:
-        pixels = image.load()
-        width, height = image.size
-
-        n = 0.0
-        sx = sy = sxx = syy = sxy = 0.0
-
-        for y in range(height):
-            for x in range(width):
-                if pixels[x, y][3] > alpha_threshold:
-                    n += 1
-                    sx += x
-                    sy += y
-                    sxx += x * x
-                    syy += y * y
-                    sxy += x * y
-
-    if n < 2:
-        return 0.0
-
-    mean_x = sx / n
-    mean_y = sy / n
-    mu20 = sxx / n - mean_x * mean_x
-    mu02 = syy / n - mean_y * mean_y
-    mu11 = sxy / n - mean_x * mean_y
-
-    trace = mu20 + mu02
-    det = mu20 * mu02 - mu11 * mu11
-    disc = max((trace * trace) / 4 - det, 0.0)
-    lambda1 = trace / 2 + math.sqrt(disc)
-    lambda2 = trace / 2 - math.sqrt(disc)
-
-    if lambda1 <= 0 or lambda2 <= 0:
-        return 0.0
-
-    # Evita compensar logos casi simétricos donde el ángulo no es confiable.
-    if (lambda1 / lambda2) < 1.2:
-        return 0.0
-
-    angle_deg = math.degrees(0.5 * math.atan2(2 * mu11, mu20 - mu02))
-    if abs(angle_deg) > 45:
-        return 0.0
-
-    return angle_deg
 
 
 def find_pdf_files(input_dir: Path) -> list[Path]:
@@ -191,7 +134,6 @@ def create_watermark_page(
 def apply_watermark_to_pdf(input_pdf: Path, output_pdf: Path, config: WatermarkConfig, image: ImageReader) -> None:
     reader = PdfReader(str(input_pdf))
     writer = PdfWriter()
-    effective_rotation = config.rotation_deg - config.logo_tilt_deg
 
     for page in reader.pages:
         # Normaliza /Rotate para que la marca siga el eje visual real de la página.
@@ -207,7 +149,7 @@ def apply_watermark_to_pdf(input_pdf: Path, output_pdf: Path, config: WatermarkC
             page_height=height,
             scale=config.scale,
             opacity=config.opacity,
-            rotation_deg=effective_rotation,
+            rotation_deg=config.rotation_deg,
         )
         watermark_page = watermark_pdf.pages[0]
 
@@ -227,14 +169,6 @@ def process_directory(config: WatermarkConfig) -> int:
         return 0
 
     image = ImageReader(str(config.logo_path))
-    effective_rotation = config.rotation_deg - config.logo_tilt_deg
-
-    if abs(config.logo_tilt_deg) > 0.01:
-        print(
-            f"Compensación automática de inclinación del logo: {config.logo_tilt_deg:+.2f}° "
-            f"(rotación efectiva aplicada: {effective_rotation:+.2f}°)"
-        )
-
     success = 0
     failures = 0
 
