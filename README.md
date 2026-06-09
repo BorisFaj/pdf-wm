@@ -1,86 +1,95 @@
 # PDF Watermark
 
-Script en Python para aplicar un logo como marca de agua a archivos PDF y documentos Word.
+App web para aplicar un logo como marca de agua a PDFs directamente desde el navegador.
 
-## Características
+## Caracteristicas
 
-- Procesa recursivamente archivos `.pdf`, `.doc` y `.docx`.
-- Aplica marca de agua en todas las páginas.
-- Convierte `.doc/.docx` a PDF temporalmente y marca el PDF sin modificar el Word original.
-- Logo centrado con rotación configurable.
-- Salida en carpeta separada preservando estructura de subdirectorios.
-- CLI simple para ajustar opacidad, escala y rotación.
+- Procesa uno o varios archivos `.pdf`.
+- Aplica la marca de agua en todas las paginas.
+- Permite ajustar escala, opacidad y rotacion.
+- Funciona como app web: abre la pagina, selecciona tus archivos y genera las descargas desde el navegador.
+- Lista descargas individuales para cada PDF generado.
+- Lista para desplegar gratis en Cloudflare Pages.
 
-## Requisitos
+## Limitaciones
 
-- Python 3.10+
-- Dependencias de Python:
+- La app web solo soporta PDFs.
+- Para documentos Word (`.doc/.docx`), convierte primero el documento a PDF.
+- PDFs muy grandes pueden depender de la memoria disponible en el navegador.
 
-```bash
-pip install -r requirements.txt
-```
+## Desarrollo Local
 
-## Estructura esperada (local)
+Requisitos:
 
-```text
-resources/
-  logo.png
-  documentos/
-    archivo1.pdf
-    carpeta_a/
-      contrato.docx
-    carpeta_b/
-      memo.doc
-    archivo2.pdf
-```
+- Node.js 20+
+- npm
 
-La carpeta `resources/` se usa localmente y no es necesaria en el repo remoto.
-
-## Uso rápido
-
-Desde la raíz del proyecto:
+Instala dependencias:
 
 ```bash
-python main.py --input-dir resources/documentos
+npm install
 ```
 
-Esto procesa archivos dentro de `resources/documentos` (incluyendo subdirectorios) y genera salida en `resources/output`.
-
-## Opciones
+Arranca el entorno local:
 
 ```bash
-python main.py --help
+npm run dev
 ```
 
-Parámetros disponibles:
-
-- `--input-dir` (requerido): carpeta de entrada recursiva con `.pdf/.doc/.docx`
-- `--output-dir`: carpeta de salida (default: `resources/output`)
-- `--logo`: ruta del logo (default: `resources/logo.png`)
-- `--scale`: escala del logo (default: `0.35`)
-- `--opacity`: opacidad entre `0.0` y `1.0` (default: `0.25`)
-- `--rotation`: rotación en grados (default: `45`)
-- `--overwrite-output`: sobrescribe archivos de salida existentes
-- `--only-docs`: procesa solo `.doc/.docx` (omite PDFs)
-- `--office-bin`: ruta/comando de LibreOffice si no está en `PATH`
-
-## Ejemplos
+Genera la build de produccion:
 
 ```bash
-python main.py --input-dir ./documentos --opacity 0.2 --scale 0.3 --rotation 35 --overwrite-output
+npm run build
 ```
+
+Previsualiza la build:
 
 ```bash
-python main.py --input-dir ./documentos --output-dir ./output --logo ./logo.png
+npm run preview
 ```
+
+## Tests
+
+Ejecuta tests unitarios:
 
 ```bash
-python main.py --input-dir ./resources --output-dir ./output --only-docs --office-bin /usr/bin/libreoffice --overwrite-output
+npm run test
 ```
 
-## Notas
+Ejecuta tests end-to-end con Playwright:
 
-- Si un archivo ya existe en salida, se omite salvo que uses `--overwrite-output`.
-- Si un archivo falla, el script continúa con los demás y muestra un resumen final.
-Además, para convertir `.doc/.docx` necesitas LibreOffice instalado y accesible como `soffice` o `libreoffice`.
-- Si `--output-dir` cae dentro de `--input-dir`, el script ignora automáticamente esa subcarpeta de salida para no reprocesar resultados.
+```bash
+npm run test:e2e
+```
+
+Ejecuta la verificacion completa:
+
+```bash
+npm run check
+```
+
+La CI de GitHub Actions ejecuta `npm ci`, instala Chromium para Playwright y lanza build, tests unitarios y tests e2e en cada push y pull request.
+
+## Despliegue En Cloudflare Pages
+
+Opcion recomendada con repo conectado:
+
+- Framework preset: `Vite`
+- Build command: `npm run build`
+- Output directory: `dist`
+
+Despliegue manual con Wrangler:
+
+```bash
+npm run deploy
+```
+
+Si es la primera vez, Wrangler pedira autenticarte con Cloudflare y seleccionar o crear el proyecto de Pages.
+
+## Uso
+
+1. Selecciona uno o varios PDFs.
+2. Selecciona un logo PNG o JPG.
+3. Ajusta escala, opacidad y rotacion.
+4. Pulsa `Generar PDFs`.
+5. Descarga los PDFs generados.
