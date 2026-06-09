@@ -1,0 +1,24 @@
+{
+  "name": "pdf-watermark",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "check": "npm run build && npm run test && npm run test:e2e",
+    "deploy": "npm run build && npx wrangler@latest pages deploy dist"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "vite": "^6.0.0",
+    "vitest": "^4.1.8"
+  }
+}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Aplica una marca de agua a PDFs directamente desde el navegador." />
+    <title>Marca de Agua PDF</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">PDF WATERMARK</p>
+        <h1 id="page-title">Añade marcas de agua a tus PDFs</h1>
+        <p class="hero-copy">
+          Sube uno o varios documentos, ajusta tu logo y descarga los PDFs listos en segundos. Todo ocurre en tu navegador.
+        </p>
+        <div class="hero-badges" aria-label="Ventajas">
+          <span class="hero-badge">Sin instalación</span>
+          <span class="hero-badge">Procesado local</span>
+          <span class="hero-badge">Varios PDFs a la vez</span>
+        </div>
+      </section>
+
+      <section class="tool-card" aria-labelledby="form-title">
+        <div class="tool-card-header">
+          <h2 id="form-title">Crear PDFs con marca de agua</h2>
+          <span class="card-badge">sin instalación</span>
+        </div>
+
+        <form id="watermark-form" class="watermark-form">
+          <section class="step-section" aria-labelledby="pdf-step-title">
+            <div class="step-marker">1</div>
+            <div class="step-content">
+              <h3 id="pdf-step-title">PDFs</h3>
+              <label class="dropzone" data-drop-zone="pdfs">
+                <input id="pdf-files" class="sr-only" type="file" accept="application/pdf,.pdf" multiple />
+                <span class="dropzone-icon pdf-icon" aria-hidden="true">PDF</span>
+                <span class="dropzone-copy">
+                  <strong>Arrastra tus PDFs aquí o haz clic para seleccionarlos</strong>
+                  <small>PDF · uno o varios archivos</small>
+                </span>
+              </label>
+              <p id="pdf-state" class="file-state">Sin archivos seleccionados</p>
+            </div>
+          </section>
+
+          <section class="step-section" aria-labelledby="logo-step-title">
+            <div class="step-marker">2</div>
+            <div class="step-content">
+              <h3 id="logo-step-title">Logo</h3>
+              <div class="logo-grid">
+                <div>
+                  <label class="dropzone" data-drop-zone="logo">
+                    <input id="logo-file" class="sr-only" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" />
+                    <span class="dropzone-icon image-icon" aria-hidden="true"></span>
+                    <span class="dropzone-copy">
+                      <strong>Añade tu logo PNG o JPG</strong>
+                      <small>Con transparencia si la necesitas</small>
+                    </span>
+                  </label>
+                  <div id="logo-file-row" class="file-row" hidden>
+                    <img id="logo-thumb" class="file-thumb" alt="Vista previa del logo" />
+                    <div class="file-meta">
+                      <strong id="logo-file-name"></strong>
+                      <small>Logo seleccionado</small>
+                    </div>
+                    <button id="remove-logo" class="icon-button" type="button" aria-label="Quitar logo">Quitar</button>
+                  </div>
+                </div>
+
+                <aside class="preview-panel preview-panel-mobile" aria-label="Vista previa de marca de agua">
+                  <p>Vista previa</p>
+                  <div class="pdf-preview">
+                    <div class="preview-lines" aria-hidden="true"></div>
+                    <img id="preview-logo" class="preview-logo" alt="Logo en vista previa" hidden />
+                    <span id="preview-placeholder" class="preview-placeholder" aria-hidden="true">WM</span>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </section>
+
+          <section class="step-section" aria-labelledby="settings-step-title">
+            <div class="step-marker">3</div>
+            <div class="step-content">
+              <h3 id="settings-step-title">Ajustes</h3>
+              <div class="settings-grid">
+                <div class="slider-stack">
+                  <label class="slider-control">
+                    <span>Escala <output id="scale-value">35%</output></span>
+                    <input id="scale" type="range" min="5" max="100" value="35" />
+                  </label>
+
+                  <label class="slider-control">
+                    <span>Opacidad <output id="opacity-value">25%</output></span>
+                    <input id="opacity" type="range" min="5" max="100" value="25" />
+                  </label>
+
+                  <label class="slider-control">
+                    <span>Rotación <output id="rotation-value">0°</output></span>
+                    <input id="rotation" type="range" min="-180" max="180" value="0" />
+                  </label>
+                </div>
+
+                <aside class="preview-panel preview-panel-desktop" aria-label="Vista previa de marca de agua">
+                  <p>Vista previa</p>
+                  <div class="pdf-preview">
+                    <div class="preview-lines" aria-hidden="true"></div>
+                    <img id="preview-logo-desktop" class="preview-logo" alt="Logo en vista previa" hidden />
+                    <span id="preview-placeholder-desktop" class="preview-placeholder" aria-hidden="true">WM</span>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </section>
+
+          <section class="step-section step-section-last" aria-labelledby="download-step-title">
+            <div class="step-marker">4</div>
+            <div class="step-content">
+              <h3 id="download-step-title">Descargar</h3>
+              <button id="generate-button" class="primary-button" type="submit">Generar PDFs</button>
+              <div id="status" class="status" role="status" aria-live="polite"></div>
+              <div id="results" class="results" aria-label="Descargas generadas"></div>
+            </div>
+          </section>
+        </form>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
